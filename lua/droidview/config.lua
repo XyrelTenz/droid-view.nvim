@@ -1,0 +1,99 @@
+local M = {}
+
+---@class droidview.Config
+M.defaults = {
+  -- AVD to open, as listed by `flutter emulators`. nil: use the running one, or ask.
+  avd = nil, ---@type string?
+  max_fps = 60,
+
+  window = {
+    -- "right" and "left" are panels over the full height of the editor.
+    layout = "right", ---@type "right"|"left"|"top"|"bottom"|"float"
+    size = 0.35, -- fraction of the editor taken, unless `fit` decides
+    fit = true, -- match the width of panels and floats to the device
+    padding = 1, -- columns on either side of the picture in a panel
+    float = { width = 0.8, height = 0.85, border = "rounded" },
+  },
+
+  -- The toolbar above the picture. When it is narrow, buttons at the end of
+  -- `center` are dropped first.
+  header = {
+    -- Also available: "type", "rotate", "volume_down", "volume_up".
+    center = { "back", "home", "recents", "power" },
+    right = { "hide", "close" },
+    scale = 0.7, -- size of the icons, as a fraction of the line's height
+  },
+
+  emulator = {
+    sdk = nil, ---@type string? default: $ANDROID_HOME
+    gpu = "host", -- passed to `emulator -gpu`; try "swiftshader_indirect" if boot fails
+    cold_boot = "ask", ---@type boolean|"ask" whether to skip the saved state
+    on_exit = "shutdown", ---@type "shutdown"|"keep" what to do with it when Neovim exits
+    args = {}, ---@type string[] extra `emulator` arguments
+  },
+
+  input = {
+    type_on_click = true, -- clicking the screen also starts sending keys
+    release = [[<C-\><C-n>]], -- stop sending keys
+  },
+
+  -- Active in the device window while keys are not being sent. A key, a list of
+  -- them, or false.
+  keymaps = {
+    type = "i",
+    hide = "q",
+    close = "Q",
+    reload = "r",
+    rotate = "R",
+    back = "<BS>",
+    home = "gh",
+    recents = "gr",
+  },
+
+  -- Only needed when detection fails.
+  tty = nil, ---@type string? e.g. "/dev/pts/3"
+  cell_size = nil, ---@type { [1]: number, [2]: number }? pixels per cell
+  bin = nil, ---@type string? path to droidviewd
+}
+
+M.options = vim.deepcopy(M.defaults)
+
+local function one_of(...)
+  local allowed = { ... }
+  return function(v)
+    return vim.tbl_contains(allowed, v)
+  end, "one of " .. table.concat(vim.tbl_map(tostring, allowed), ", ")
+end
+
+function M.setup(opts)
+  local o = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  vim.validate("window.layout", o.window.layout, one_of("right", "left", "top", "bottom", "float"))
+  vim.validate("emulator.on_exit", o.emulator.on_exit, one_of("shutdown", "keep"))
+  vim.validate("emulator.cold_boot", o.emulator.cold_boot, one_of(true, false, "ask"))
+  vim.validate("window.size", o.window.size, function(v)
+    return type(v) == "number" and v > 0 and v < 1
+  end, "a fraction between 0 and 1")
+  vim.validate("window.padding", o.window.padding, function(v)
+    return type(v) == "number" and v >= 0 and v % 1 == 0
+  end, "a whole number of columns")
+  vim.validate("max_fps", o.max_fps, "number")
+  vim.validate("header.scale", o.header.scale, function(v)
+    return type(v) == "number" and v > 0 and v <= 1
+  end, "a fraction up to 1")
+  local names = require("droidview.ui.icons").NAMES
+  for _, part in ipairs({ "center", "right" }) do
+    vim.validate("header." .. part, o.header[part], function(list)
+      return vim.iter(list):all(function(name)
+        return vim.list_contains(names, name)
+      end)
+    end, "a list of: " .. table.concat(names, ", "))
+  end
+  vim.validate("keymaps", o.keymaps, function(maps)
+    return vim.iter(maps):all(function(name)
+      return vim.list_contains(names, name) or name == "reload" or name == "enter"
+    end)
+  end, "names of buttons")
+  M.options = o
+end
+
+return M
