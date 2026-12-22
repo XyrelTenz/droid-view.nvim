@@ -24,12 +24,14 @@ M.defaults = {
     left = { "power" },
     center = {},
     right = { "hide", "close" },
+    gap = 6, -- extra columns between the buttons in `center`
     scale = 0.7, -- size of all icons, as a fraction of the line's height
   },
   footer = {
     left = {},
     center = { "back", "home", "recents" },
     right = {},
+    gap = 6,
   },
 
   emulator = {
@@ -81,10 +83,14 @@ function M.setup(opts)
   vim.validate("window.size", o.window.size, function(v)
     return type(v) == "number" and v > 0 and v < 1
   end, "a fraction between 0 and 1")
+  local function whole(v)
+    return type(v) == "number" and v >= 0 and v % 1 == 0
+  end
   for _, name in ipairs({ "padding", "padding_y" }) do
-    vim.validate("window." .. name, o.window[name], function(v)
-      return type(v) == "number" and v >= 0 and v % 1 == 0
-    end, "a whole number")
+    vim.validate("window." .. name, o.window[name], whole, "a whole number")
+  end
+  for _, bar in ipairs({ "header", "footer" }) do
+    vim.validate(bar .. ".gap", o[bar].gap, whole, "a whole number")
   end
   vim.validate("max_fps", o.max_fps, "number")
   vim.validate("header.scale", o.header.scale, function(v)

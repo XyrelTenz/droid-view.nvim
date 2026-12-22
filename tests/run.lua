@@ -146,7 +146,7 @@ for _, layout in ipairs({ "left", "right" }) do
   vim.cmd("redraw")
   local width = api.nvim_win_get_width(window.win)
   local area = window.area()
-  local center, right = area.col + math.floor((area.cols - 15) / 2), area.col + area.cols - 10
+  local center, right = area.col + math.floor((area.cols - 27) / 2), area.col + area.cols - 10
   local footer = vim.o.lines - 1
   local function names(bar, cols)
     return vim.iter(cols):map(function(col)
@@ -163,9 +163,16 @@ for _, layout in ipairs({ "left", "right" }) do
     return { #cells, cells[1], cells[#cells] }
   end
   eq(layout .. " header", names("header", { area.col + 1, area.col + 5, right - 1, right + 1, right + 6, right + 10 }), { "power", "none", "none", "hide", "close", "none" })
-  eq(layout .. " footer", names("footer", { center - 1, center, center + 5, center + 10, center + 15 }), { "none", "back", "home", "recents", "none" })
+  eq(layout .. " footer", names("footer", { center - 1, center, center + 5, center + 11, center + 22, center + 27 }), { "none", "back", "none", "home", "recents", "none" })
+  window.set_width(18)
+  settle()
+  local narrow = window.area()
+  eq(layout .. " gap gives way", { narrow.cols, names("footer", { narrow.col, narrow.col + 5, narrow.col + 10 }) }, { 16, { "back", "home", "recents" } })
+  window.set_width(width - 1)
+  settle()
+  vim.cmd("redraw")
   eq(layout .. " header icons are drawn", icon_cells(0), { 9, area.col + 1, right + 8 })
-  eq(layout .. " footer icons are drawn", icon_cells(footer), { 9, center + 1, center + 13 })
+  eq(layout .. " footer icons are drawn", icon_cells(footer), { 9, center + 1, center + 25 })
   eq(layout .. " picture is drawn", { icon_cells(1)[1], icon_cells(2)[1], icon_cells(ROWS + 1)[1], icon_cells(ROWS + 2)[1] }, { 0, COLS, COLS, 0 })
 
   api.nvim_set_current_win(window.others()[1])

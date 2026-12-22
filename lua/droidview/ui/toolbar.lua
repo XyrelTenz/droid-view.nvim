@@ -35,7 +35,7 @@ function M.highlight()
   icons.highlight()
 end
 
----@param bar { left: string[], center: string[], right: string[] }
+---@param bar { left: string[], center: string[], right: string[], gap: integer }
 local function place(bar)
   local area = window.area()
   local right = take(bar.right, area.cols)
@@ -43,19 +43,22 @@ local function place(bar)
   local left = take(bar.left, right_from)
   local left_width = #left * CELLS
   local center = take(bar.center, right_from - left_width)
-  local center_width = #center * CELLS
+  -- The gap gives way before any button does.
+  local spare = right_from - left_width - #center * CELLS
+  local gap = math.min(bar.gap, math.floor(spare / math.max(1, #center - 1)))
+  local center_width = #center * CELLS + math.max(0, #center - 1) * gap
   -- Centred on the picture, unless that would run into the buttons at the sides.
   local center_from = math.floor((area.cols - center_width) / 2)
   center_from = math.max(left_width, math.min(center_from, right_from - center_width))
   local placed = {}
-  local function put(names, from)
+  local function put(names, from, step)
     for i, name in ipairs(names) do
-      placed[#placed + 1] = { col = area.col + from + (i - 1) * CELLS, name = name }
+      placed[#placed + 1] = { col = area.col + from + (i - 1) * step, name = name }
     end
   end
-  put(left, 0)
-  put(center, center_from)
-  put(right, right_from)
+  put(left, 0, CELLS)
+  put(center, center_from, CELLS + gap)
+  put(right, right_from, CELLS)
   return placed
 end
 

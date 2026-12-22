@@ -111,12 +111,14 @@ require("droidview").setup({
     left = { "power" },
     center = {},
     right = { "hide", "close" },
+    gap = 6,                 -- extra columns between the buttons in `center`
     scale = 0.7,             -- size of all icons, as a fraction of the line's height
   },
   footer = {                 -- buttons below the picture
     left = {},
     center = { "back", "home", "recents" },
     right = {},
+    gap = 6,
   },
   emulator = {
     sdk = nil,               -- default: $ANDROID_HOME
