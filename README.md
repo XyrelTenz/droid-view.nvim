@@ -1,4 +1,4 @@
-# droidview.nvim
+# droid-view.nvim
 
 A live, interactive Android emulator in a panel beside your code.
 
@@ -23,25 +23,39 @@ Neovim (Lua) ── msgpack-RPC ── droidviewd (Rust) ── gRPC ── Andr
 - Android SDK with the emulator and at least one AVD, `$ANDROID_HOME` set
 - Rust 1.88+ to build; Flutter is optional
 
-On Arch:
+## Installation
 
-```sh
-sudo pacman -S --needed rustup && rustup default stable
-flutter emulators            # should list your AVDs; add one with: flutter emulators --create
-./build.sh                   # lazy.nvim runs this for you
-```
-
-## Install (lazy.nvim)
+### lazy.nvim
 
 ```lua
 {
-  dir = "~/Development/DroidView",
+  "XyrelTenz/droid-view.nvim",
   build = "./build.sh",
   cmd = { "DroidOpen", "DroidToggle" },
   keys = { { "<leader>Ae", "<cmd>DroidToggle<cr>", desc = "Android: Emulator" } },
   opts = {},
 }
 ```
+
+### Manual
+
+Clone the plugin into Neovim's package directory and build the daemon:
+
+```sh
+git clone https://github.com/XyrelTenz/droid-view.nvim \
+  ~/.local/share/nvim/site/pack/plugins/start/droid-view.nvim
+cd ~/.local/share/nvim/site/pack/plugins/start/droid-view.nvim
+./build.sh
+```
+
+Then, in your `init.lua`:
+
+```lua
+require("droidview").setup({})
+vim.keymap.set("n", "<leader>Ae", "<cmd>DroidToggle<cr>", { desc = "Android: Emulator" })
+```
+
+To update, run `git pull && ./build.sh` in the same directory.
 
 Run `:checkhealth droidview` if something is off.
 
@@ -117,37 +131,3 @@ require("droidview").setup({
   bin = nil,
 })
 ```
-
-## Limitations
-
-- Emulators only, not physical phones.
-- An emulator already opened by `flutter emulators --launch` or Android Studio cannot be mirrored: its
-  gRPC port accepts only tokens signed by Android Studio. Close it and use `:DroidOpen`.
-- The statusline ends beside the panel only with `laststatus=3`; Neovim's built-in tabline does not.
-- Mouse positions have the resolution of a terminal cell.
-
-## Cleaning up
-
-Emulators started here shut down with Neovim. If Neovim or the daemon is killed outright, the
-emulator notices the silence and exits within a few minutes, and leftover `/dev/shm/droidview-*` files are
-removed on the next start. The emulator's log is `droidview-emulator.log` in `stdpath("log")`.
-
-## Development
-
-```sh
-nvim --clean --headless -c 'luafile tests/run.lua'     # windows, header, mouse; no emulator needed
-cd rust && cargo test && cargo clippy --all-targets
-```
-
-| | |
-| --- | --- |
-| `lua/droidview/init.lua` | public API |
-| `lua/droidview/session.lua` | launch, show, hide, close; events from the daemon |
-| `lua/droidview/daemon.lua`, `device.lua`, `actions.lua` | the process, what the phone can do, what buttons and keys can do |
-| `lua/droidview/ui/` | window, screen (picture), header, icons, statusline and tabline, loading popup |
-| `lua/droidview/input/` | mouse, keyboard |
-| `rust/src/session/` | one mirrored emulator: frame stream, input |
-| `rust/src/terminal/` | drawing: Kitty graphics, shared memory, cell size |
-| `rust/src/emulator.rs`, `rpc.rs`, `layout.rs` | emulator processes, messages to Neovim, geometry |
-
-`rust/proto/emulator_controller.proto` comes from the Android SDK (`emulator/lib`, Apache-2.0).
