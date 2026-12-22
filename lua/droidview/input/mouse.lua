@@ -14,10 +14,46 @@ local ns = vim.api.nvim_create_namespace("droidview.mouse")
 --- What the left button went down on, until it is released.
 local held ---@type "header"|"footer"|"edge"|"padding"|"screen"|nil
 
-local function touch(phase, clamp)
-  local x, y = screen.locate(clamp)
+--- Where the finger went down, until it moves away from there.
+local tap ---@type { x: number, y: number, col: integer, row: integer }?
+
+--- Neovim reports the mouse in whole cells, and one cell can be further than
+--- Android lets a finger move in a tap. A click that slips over the edge of its
+--- cell would thus become a swipe, so the next cell still counts as the same spot.
+local function is_tap()
+  local pos = vim.fn.getmousepos()
+  if tap and (math.abs(pos.screencol - tap.col) > 1 or math.abs(pos.screenrow - tap.row) > 1) then
+    tap = nil
+  end
+  return tap ~= nil
+end
+
+local function finger_down()
+  local x, y = screen.locate()
   if x then
-    device.touch(phase, x, y)
+    local pos = vim.fn.getmousepos()
+    tap = { x = x, y = y, col = pos.screencol, row = pos.screenrow }
+    device.touch("down", x, y)
+  end
+end
+
+local function finger_move()
+  if not is_tap() then
+    local x, y = screen.locate(true)
+    if x then
+      device.touch("move", x, y)
+    end
+  end
+end
+
+local function finger_up()
+  local x, y = screen.locate(true)
+  if is_tap() then
+    x, y = tap.x, tap.y
+  end
+  tap = nil
+  if x then
+    device.touch("up", x, y)
   end
 end
 
@@ -30,9 +66,9 @@ end
 
 local function press()
   local target, col = window.hit()
-  held = target
+  held, tap = target, nil
   if target == "screen" then
-    touch("down")
+    finger_down()
     vim.schedule(function()
       focus()
       if config.options.input.type_on_click then
@@ -47,7 +83,7 @@ end
 
 local function drag()
   if held == "screen" then
-    touch("move", true)
+    finger_move()
   elseif held == "edge" then
     vim.schedule(window.drag_edge)
   end
@@ -58,7 +94,7 @@ local function release()
   local was = held
   held = nil
   if was == "screen" then
-    touch("up", true)
+    finger_up()
   end
   return was ~= nil
 end
@@ -122,12 +158,12 @@ local function on_key(key)
 end
 
 function M.attach()
-  held = nil
+  held, tap = nil, nil
   vim.on_key(on_key, ns)
 end
 
 function M.detach()
-  held = nil
+  held, tap = nil, nil
   vim.on_key(nil, ns)
 end
 

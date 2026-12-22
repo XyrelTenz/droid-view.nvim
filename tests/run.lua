@@ -186,6 +186,20 @@ for _, layout in ipairs({ "left", "right" }) do
   click(left + 35, 2 + 15)
   local touch = last("touch")
   eq(layout .. " touches the middle", { touch.phase, touch.x, touch.y }, { "up", 35.5 / COLS, 15.5 / ROWS })
+  local function gesture(...)
+    local origin, from = vim.fn.screenpos(window.win, 1, 1), #sent
+    for _, step in ipairs({ ... }) do
+      api.nvim_input_mouse("left", step[1], "", 0, origin.row + 15 + step[3], origin.col - 1 + left + 35 + step[2])
+      settle()
+    end
+    return vim.iter(vim.list_slice(sent, from + 1)):filter(function(call)
+      return call[1] == "touch"
+    end):map(function(call)
+      return { call[2].phase, math.floor(call[2].x * COLS) - 35, math.floor(call[2].y * ROWS) - 15 }
+    end):totable()
+  end
+  eq(layout .. " a click may slip into the next cell", gesture({ "press", 0, 0 }, { "drag", 1, 0 }, { "drag", 1, 1 }, { "release", 1, 1 }), { { "down", 0, 0 }, { "up", 0, 0 } })
+  eq(layout .. " drags", gesture({ "press", 0, 0 }, { "drag", 0, 1 }, { "drag", 0, 2 }, { "drag", 0, 1 }, { "release", 0, 1 }), { { "down", 0, 0 }, { "move", 0, 2 }, { "move", 0, 1 }, { "up", 0, 1 } })
   eq(layout .. " typing follows a click", { keyboard.is_typing(), window.is_focused() }, { true, true })
   api.nvim_input("a")
   settle()
