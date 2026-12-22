@@ -2,6 +2,20 @@
 
 A live, interactive Android emulator in a panel beside your code.
 
+## Preview
+
+### Emulator beside your code
+
+![The emulator panel on the left of a Dart file in Neovim](previews/preview-4.png)
+
+### Starting an emulator
+
+| 1. Pick an emulator | 2. Quick or cold boot | 3. Wait, hide or cancel |
+| :---: | :---: | :---: |
+| ![Picker listing the available emulators](previews/preview-1.png) | ![Choice between a quick boot and a cold boot](previews/preview-2.png) | ![Popup showing the boot progress](previews/preview-3.png) |
+
+## How it works
+
 ```
 Neovim (Lua) ── msgpack-RPC ── droidviewd (Rust) ── gRPC ── Android emulator (headless)
      │                              │                             │
