@@ -78,8 +78,8 @@ ready, and leaves the cursor where it is if you had gone back to work.
 statusline end beside it. Drag its inner edge to resize it. When the editor is resized or zoomed, the
 panel fits itself to the device again.
 
-**Buttons**: hide and close at the top right; Back, Home, Recents and Power below the picture. They
-turn green while your keys go to the phone. `type`, `rotate`, `volume_down` and `volume_up` can be
+**Buttons**: Power at the top left, hide and close at the top right; Back, Home and Recents below the
+picture. They turn green while your keys go to the phone. `type`, `rotate`, `volume_down` and `volume_up` can be
 added through `header` and `footer`.
 
 **Mouse**: click, drag and scroll as on a phone. Right click is Back, middle click is Home.
@@ -108,12 +108,14 @@ require("droidview").setup({
     float = { width = 0.8, height = 0.85, border = "rounded" },
   },
   header = {                 -- buttons above the picture
+    left = { "power" },
     center = {},
     right = { "hide", "close" },
     scale = 0.7,             -- size of all icons, as a fraction of the line's height
   },
   footer = {                 -- buttons below the picture
-    center = { "back", "home", "recents", "power" },
+    left = {},
+    center = { "back", "home", "recents" },
     right = {},
   },
   emulator = {

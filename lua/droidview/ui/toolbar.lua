@@ -35,21 +35,27 @@ function M.highlight()
   icons.highlight()
 end
 
----@param bar { center: string[], right: string[] }
+---@param bar { left: string[], center: string[], right: string[] }
 local function place(bar)
   local area = window.area()
   local right = take(bar.right, area.cols)
-  local center = take(bar.center, area.cols - #right * CELLS)
   local right_from = area.cols - #right * CELLS
-  -- Centred on the picture, unless that would run into the right-hand ones.
-  local center_from = math.min(math.floor((area.cols - #center * CELLS) / 2), right_from - #center * CELLS)
+  local left = take(bar.left, right_from)
+  local left_width = #left * CELLS
+  local center = take(bar.center, right_from - left_width)
+  local center_width = #center * CELLS
+  -- Centred on the picture, unless that would run into the buttons at the sides.
+  local center_from = math.floor((area.cols - center_width) / 2)
+  center_from = math.max(left_width, math.min(center_from, right_from - center_width))
   local placed = {}
-  for i, name in ipairs(center) do
-    placed[#placed + 1] = { col = area.col + center_from + (i - 1) * CELLS, name = name }
+  local function put(names, from)
+    for i, name in ipairs(names) do
+      placed[#placed + 1] = { col = area.col + from + (i - 1) * CELLS, name = name }
+    end
   end
-  for i, name in ipairs(right) do
-    placed[#placed + 1] = { col = area.col + right_from + (i - 1) * CELLS, name = name }
-  end
+  put(left, 0)
+  put(center, center_from)
+  put(right, right_from)
   return placed
 end
 

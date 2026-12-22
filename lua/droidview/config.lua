@@ -21,12 +21,14 @@ M.defaults = {
   -- the end of `center` are dropped first.
   -- Also available: "type", "rotate", "volume_down", "volume_up".
   header = {
+    left = { "power" },
     center = {},
     right = { "hide", "close" },
     scale = 0.7, -- size of all icons, as a fraction of the line's height
   },
   footer = {
-    center = { "back", "home", "recents", "power" },
+    left = {},
+    center = { "back", "home", "recents" },
     right = {},
   },
 
@@ -90,7 +92,7 @@ function M.setup(opts)
   end, "a fraction up to 1")
   local names = require("droidview.ui.icons").NAMES
   for _, bar in ipairs({ "header", "footer" }) do
-    for _, part in ipairs({ "center", "right" }) do
+    for _, part in ipairs({ "left", "center", "right" }) do
       vim.validate(bar .. "." .. part, o[bar][part], function(list)
         return vim.iter(list):all(function(name)
           return vim.list_contains(names, name)

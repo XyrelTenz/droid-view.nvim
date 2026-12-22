@@ -146,7 +146,7 @@ for _, layout in ipairs({ "left", "right" }) do
   vim.cmd("redraw")
   local width = api.nvim_win_get_width(window.win)
   local area = window.area()
-  local center, right = area.col + math.floor((area.cols - 20) / 2), area.col + area.cols - 10
+  local center, right = area.col + math.floor((area.cols - 15) / 2), area.col + area.cols - 10
   local footer = vim.o.lines - 1
   local function names(bar, cols)
     return vim.iter(cols):map(function(col)
@@ -162,17 +162,17 @@ for _, layout in ipairs({ "left", "right" }) do
     end
     return { #cells, cells[1], cells[#cells] }
   end
-  eq(layout .. " header", names("header", { right - 1, right + 1, right + 6, right + 10 }), { "none", "hide", "close", "none" })
-  eq(layout .. " footer", names("footer", { center - 1, center, center + 5, center + 10, center + 15, center + 20 }), { "none", "back", "home", "recents", "power", "none" })
-  eq(layout .. " header icons are drawn", icon_cells(0), { 6, right + 1, right + 8 })
-  eq(layout .. " footer icons are drawn", icon_cells(footer), { 12, center + 1, center + 18 })
+  eq(layout .. " header", names("header", { area.col + 1, area.col + 5, right - 1, right + 1, right + 6, right + 10 }), { "power", "none", "none", "hide", "close", "none" })
+  eq(layout .. " footer", names("footer", { center - 1, center, center + 5, center + 10, center + 15 }), { "none", "back", "home", "recents", "none" })
+  eq(layout .. " header icons are drawn", icon_cells(0), { 9, area.col + 1, right + 8 })
+  eq(layout .. " footer icons are drawn", icon_cells(footer), { 9, center + 1, center + 13 })
   eq(layout .. " picture is drawn", { icon_cells(1)[1], icon_cells(2)[1], icon_cells(ROWS + 1)[1], icon_cells(ROWS + 2)[1] }, { 0, COLS, COLS, 0 })
 
   api.nvim_set_current_win(window.others()[1])
   click(center + 1, footer)
   eq(layout .. " back button", last("key"), { key = "GoBack", mods = {} })
   eq(layout .. " buttons leave focus alone", window.is_focused(), false)
-  click(center + 17, footer)
+  click(area.col + 2, 0)
   eq(layout .. " power button", last("key").key, "Power")
 
   local left = window.area().col

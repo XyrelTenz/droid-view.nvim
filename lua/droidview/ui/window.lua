@@ -76,7 +76,7 @@ end
 ---@return integer header, integer footer
 local function bar_rows()
   local footer = config.options.footer
-  return 1, #footer.center + #footer.right > 0 and 1 or 0
+  return 1, #footer.left + #footer.center + #footer.right > 0 and 1 or 0
 end
 
 ---@return integer? zero-based
