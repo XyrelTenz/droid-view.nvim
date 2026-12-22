@@ -14,9 +14,11 @@ A live, interactive Android emulator in a panel beside your code.
 | :---: | :---: | :---: |
 | ![Picker listing the available emulators](previews/preview-1.png) | ![Choice between a quick boot and a cold boot](previews/preview-2.png) | ![Popup showing the boot progress](previews/preview-3.png) |
 
-## How it works
+## Architecture
 
-![Input goes from Neovim through the daemon to the emulator; frames return through shared memory to the terminal](assets/how-it-works.svg)
+![Input goes from Neovim through the daemon to the emulator; frames return through shared memory to the terminal](assets/architecture.svg)
+
+## Requirements
 
 - Linux, Neovim 0.13+, `termguicolors`
 - Ghostty or Kitty, running locally and not inside tmux or Zellij
