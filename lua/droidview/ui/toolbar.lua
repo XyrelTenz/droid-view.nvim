@@ -35,7 +35,6 @@ function M.highlight()
   icons.highlight()
 end
 
---- Where the buttons of a bar go, in columns of the window.
 ---@param bar { center: string[], right: string[] }
 local function place(bar)
   local area = window.area()
@@ -54,7 +53,6 @@ local function place(bar)
   return placed
 end
 
---- A bar as text with highlight groups, from the window's left edge.
 ---@return { [1]: string, [2]: string }[]
 local function chunks(placed)
   local result, col = {}, 0

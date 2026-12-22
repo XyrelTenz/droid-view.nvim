@@ -1,4 +1,4 @@
--- Everything a header button or key mapping can do, by name.
+-- Everything a button or key mapping can do, by name.
 local device = require("droidview.device")
 
 local M = {

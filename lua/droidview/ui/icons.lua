@@ -146,7 +146,6 @@ function M.text(name)
   return cell .. table.concat(diacritics, cell, 1, M.COLS)
 end
 
---- Highlight group that makes text() show the icon.
 function M.group(name)
   return "DroidViewIcon_" .. name
 end

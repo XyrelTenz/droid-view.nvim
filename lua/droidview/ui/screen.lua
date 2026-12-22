@@ -38,7 +38,6 @@ function M.highlight()
   end
 end
 
---- Fill the buffer with the picture's cells, and blanks for the rest.
 function M.draw()
   if not window.is_open() then
     return

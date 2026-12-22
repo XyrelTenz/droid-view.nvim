@@ -153,7 +153,6 @@ for _, layout in ipairs({ "left", "right" }) do
       return toolbar.at(bar, col) or "none"
     end):totable()
   end
-  --- Columns of a screen row that hold icons.
   local function icon_cells(row)
     local from, cells = api.nvim_win_get_config(window.win).col, {}
     for col = 0, width - 1 do

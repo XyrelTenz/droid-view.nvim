@@ -73,21 +73,19 @@ function M.panel()
   end
 end
 
---- Rows taken by the header, which is the winbar, and the footer.
+---@return integer header, integer footer
 local function bar_rows()
   local footer = config.options.footer
   return 1, #footer.center + #footer.right > 0 and 1 or 0
 end
 
---- Buffer line of the footer, zero-based, if there is one.
----@return integer?
+---@return integer? zero-based
 function M.footer_line()
   local _, footer = bar_rows()
   return footer > 0 and vim.fn.getwininfo(M.win)[1].height - 1 or nil
 end
 
---- The part of the window for the picture. `col` counts from the window's left,
---- `row` from the first buffer line.
+--- `col` counts from the window's left, `row` from the first buffer line.
 ---@return { col: integer, row: integer, cols: integer, rows: integer }
 function M.area()
   local _, footer = bar_rows()
@@ -163,7 +161,6 @@ local function panel_config()
   }
 end
 
---- Rows of a window that are not for the picture.
 local function extra_rows()
   local header, footer = bar_rows()
   local _, pad_y = padding()
