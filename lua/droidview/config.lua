@@ -11,7 +11,9 @@ M.defaults = {
     layout = "right", ---@type "right"|"left"|"top"|"bottom"|"float"
     size = 0.35, -- fraction of the editor taken, unless `fit` decides
     fit = true, -- match the width of panels and floats to the device
-    padding = 1, -- columns on either side of the picture in a panel
+    -- In a panel, columns on either side of the picture and rows above and below.
+    padding = 1,
+    padding_y = 1,
     float = { width = 0.8, height = 0.85, border = "rounded" },
   },
 
@@ -77,9 +79,11 @@ function M.setup(opts)
   vim.validate("window.size", o.window.size, function(v)
     return type(v) == "number" and v > 0 and v < 1
   end, "a fraction between 0 and 1")
-  vim.validate("window.padding", o.window.padding, function(v)
-    return type(v) == "number" and v >= 0 and v % 1 == 0
-  end, "a whole number of columns")
+  for _, name in ipairs({ "padding", "padding_y" }) do
+    vim.validate("window." .. name, o.window[name], function(v)
+      return type(v) == "number" and v >= 0 and v % 1 == 0
+    end, "a whole number")
+  end
   vim.validate("max_fps", o.max_fps, "number")
   vim.validate("header.scale", o.header.scale, function(v)
     return type(v) == "number" and v > 0 and v <= 1

@@ -28,7 +28,7 @@ local keyboard = require("droidview.input.keyboard")
 local window = require("droidview.ui.window")
 
 -- What a 32-line editor leaves for the picture, and the panel's width around it.
-local ROWS, COLS, WIDTH = 30, 68, 71
+local ROWS, COLS, WIDTH = 28, 63, 66
 local failures, count = 0, 0
 local function eq(what, got, want)
   count = count + 1
@@ -146,7 +146,7 @@ for _, layout in ipairs({ "left", "right" }) do
   vim.cmd("redraw")
   local width = api.nvim_win_get_width(window.win)
   local area = window.area()
-  local center, right = area.col + (area.cols - 20) / 2, area.col + area.cols - 10
+  local center, right = area.col + math.floor((area.cols - 20) / 2), area.col + area.cols - 10
   local footer = vim.o.lines - 1
   local function names(bar, cols)
     return vim.iter(cols):map(function(col)
@@ -167,7 +167,7 @@ for _, layout in ipairs({ "left", "right" }) do
   eq(layout .. " footer", names("footer", { center - 1, center, center + 5, center + 10, center + 15, center + 20 }), { "none", "back", "home", "recents", "power", "none" })
   eq(layout .. " header icons are drawn", icon_cells(0), { 6, right + 1, right + 8 })
   eq(layout .. " footer icons are drawn", icon_cells(footer), { 12, center + 1, center + 18 })
-  eq(layout .. " picture is drawn", { icon_cells(1)[1], icon_cells(ROWS)[1] }, { COLS, COLS })
+  eq(layout .. " picture is drawn", { icon_cells(1)[1], icon_cells(2)[1], icon_cells(ROWS + 1)[1], icon_cells(ROWS + 2)[1] }, { 0, COLS, COLS, 0 })
 
   api.nvim_set_current_win(window.others()[1])
   click(center + 1, footer)
@@ -177,7 +177,7 @@ for _, layout in ipairs({ "left", "right" }) do
   eq(layout .. " power button", last("key").key, "Power")
 
   local left = window.area().col
-  click(left + 35, 1 + 15)
+  click(left + 35, 2 + 15)
   local touch = last("touch")
   eq(layout .. " touches the middle", { touch.phase, touch.x, touch.y }, { "up", 35.5 / COLS, 15.5 / ROWS })
   eq(layout .. " typing follows a click", { keyboard.is_typing(), window.is_focused() }, { true, true })

@@ -56,8 +56,13 @@ function M.focus()
   end
 end
 
+---@return integer columns, integer rows
 local function padding()
-  return side() and config.options.window.padding or 0
+  local w = config.options.window
+  if side() then
+    return w.padding, w.padding_y
+  end
+  return 0, 0
 end
 
 --- Side and width of the full-height panel, if the current tab shows one.
@@ -81,14 +86,18 @@ function M.footer_line()
   return footer > 0 and vim.fn.getwininfo(M.win)[1].height - 1 or nil
 end
 
----@return { col: integer, cols: integer, rows: integer } col: offset from the window's left
+--- The part of the window for the picture. `col` counts from the window's left,
+--- `row` from the first buffer line.
+---@return { col: integer, row: integer, cols: integer, rows: integer }
 function M.area()
   local _, footer = bar_rows()
-  local pad, edge = padding(), side() and EDGE or 0
+  local pad, pad_y = padding()
+  local edge = side() and EDGE or 0
   return {
     col = pad + (side() == "right" and edge or 0),
+    row = pad_y,
     cols = math.max(1, api.nvim_win_get_width(M.win) - 2 * pad - edge),
-    rows = math.max(1, vim.fn.getwininfo(M.win)[1].height - footer),
+    rows = math.max(1, vim.fn.getwininfo(M.win)[1].height - footer - 2 * pad_y),
   }
 end
 
@@ -118,10 +127,10 @@ function M.hit()
     return "edge", 0, 0
   elseif row - 1 == M.footer_line() then
     return "footer", col, 0
-  elseif before_area or after_area or row > area.rows then
+  elseif before_area or after_area or row <= area.row or row > area.row + area.rows then
     return "padding", 0, 0
   end
-  return "screen", col - area.col, row - 1
+  return "screen", col - area.col, row - 1 - area.row
 end
 
 local function float_config(width, height)
@@ -157,7 +166,8 @@ end
 --- Rows of a window that are not for the picture.
 local function extra_rows()
   local header, footer = bar_rows()
-  return header + footer
+  local _, pad_y = padding()
+  return header + footer + 2 * pad_y
 end
 
 --- Spacer width at which the picture fills the panel's height.
@@ -167,7 +177,7 @@ local function ideal_width(shape)
   if not (w.fit and shape) then
     return math.max(MIN_WIDTH, math.floor(vim.o.columns * w.size))
   end
-  local width = math.ceil((panel_height() - extra_rows()) * shape.aspect / shape.cell_aspect) + 2 * padding()
+  local width = math.ceil((panel_height() - extra_rows()) * shape.aspect / shape.cell_aspect) + 2 * (padding())
   return math.max(MIN_WIDTH, math.min(width, math.floor(vim.o.columns * 0.6)))
 end
 

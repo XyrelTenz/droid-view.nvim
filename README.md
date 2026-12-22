@@ -104,6 +104,7 @@ require("droidview").setup({
     size = 0.35,             -- fraction of the editor taken, unless `fit` decides
     fit = true,              -- match the width to the device
     padding = 1,             -- columns on either side of the picture in a panel
+    padding_y = 1,           -- rows above and below it
     float = { width = 0.8, height = 0.85, border = "rounded" },
   },
   header = {                 -- buttons above the picture

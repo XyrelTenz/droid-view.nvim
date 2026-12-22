@@ -47,13 +47,15 @@ function M.draw()
   for row = 1, vim.fn.getwininfo(window.win)[1].height do
     lines[row] = ""
   end
+  local area, first = window.area(), 0
   if grid then
-    local pad = (" "):rep(window.area().col + grid.col)
+    first = area.row + grid.row
+    local pad = (" "):rep(area.col + grid.col)
     for row = 1, grid.rows do
       -- Naming row and column in every cell, not just the first of a line, keeps
       -- the picture intact when a float covers part of it.
       local cell = PLACEHOLDER .. diacritics[row]
-      lines[grid.row + row] = pad .. cell .. table.concat(diacritics, cell, 1, grid.cols)
+      lines[first + row] = pad .. cell .. table.concat(diacritics, cell, 1, grid.cols)
     end
   end
   local buf = window.buf
@@ -62,8 +64,8 @@ function M.draw()
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
   if grid then
-    local last = grid.row + grid.rows
-    api.nvim_buf_set_extmark(buf, ns, grid.row, 0, {
+    local last = first + grid.rows
+    api.nvim_buf_set_extmark(buf, ns, first, 0, {
       end_row = last - 1,
       end_col = #lines[last],
       hl_group = "DroidViewImage",
@@ -103,7 +105,7 @@ function M.locate(clamp)
   local pos, area = vim.fn.getmousepos(), window.area()
   -- The centre of the cell is the best guess at where the pointer is.
   local x = (pos.screencol - origin.col - area.col + 0.5) / area.cols
-  local y = (pos.screenrow - origin.row + 0.5) / area.rows
+  local y = (pos.screenrow - origin.row - area.row + 0.5) / area.rows
   if clamp then
     return math.max(0, math.min(1, x)), math.max(0, math.min(1, y))
   end
