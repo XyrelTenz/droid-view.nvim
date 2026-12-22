@@ -16,25 +16,20 @@ A live, interactive Android emulator in a panel beside your code.
 
 ## How it works
 
-```
-Neovim (Lua) ── msgpack-RPC ── droidviewd (Rust) ── gRPC ── Android emulator (headless)
-     │                              │                             │
-     └ placeholder cells            └─ shared memory ◄── frames ──┘
-                  ▼                          ▼
-                Ghostty / Kitty paints the frames over the cells
-```
+![Input goes from Neovim through the daemon to the emulator; frames return through shared memory to the terminal](assets/how-it-works.svg)
 
-- Uses the AVDs from `flutter emulators`; no scrcpy, adb or FFmpeg involved.
-- The emulator scales each frame to the window and writes it to shared memory. The daemon hands it
-  to the terminal through the Kitty graphics protocol (`t=s`), always showing the newest frame.
-- Neovim draws Unicode placeholders, so floats, splits and tabs cover and move the picture correctly.
-- Everything heavy runs in the daemon; Neovim relays one ~100-byte command per frame.
+1. Neovim passes your mouse, keys and the panel's size to `droidviewd`, a small Rust daemon.
+2. The daemon forwards them to the emulator over gRPC. No scrcpy, adb or FFmpeg is involved.
+3. The emulator scales each frame to the panel and writes it to shared memory.
+4. The daemon copies the newest frame for the terminal and has Neovim relay one ~100-byte draw command.
+5. The terminal reads the frame from shared memory and paints it over the placeholder cells Neovim
+   drew, so floats, splits and tabs cover and move the picture correctly.
 
 ## Requirements
 
 - Linux, Neovim 0.13+, `termguicolors`
 - Ghostty or Kitty, running locally and not inside tmux or Zellij
-- Android SDK with the emulator and at least one AVD, `$ANDROID_HOME` set
+- Android SDK with the emulator and at least one AVD (`flutter emulators` lists them), `$ANDROID_HOME` set
 - Rust 1.88+ to build; Flutter is optional
 
 ## Installation
