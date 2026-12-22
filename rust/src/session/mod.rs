@@ -1,5 +1,6 @@
 //! One mirrored emulator: frame stream, layout, input and power state.
 
+mod aim;
 mod input;
 mod stream;
 
@@ -229,6 +230,7 @@ impl Session {
         if w == 0 || h == 0 || w as u64 * h as u64 * 4 > stream.capacity {
             return;
         }
+        self.input.screen_changed();
         let pixels = stream.region.clone();
         let rotation = Rotation::from_proto(format.rotation.map_or(0, |r| r.rotation));
         if self.image != (w, h, rotation) {

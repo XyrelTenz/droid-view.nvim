@@ -85,6 +85,8 @@ picture. They turn green while your keys go to the phone. `type`, `rotate`, `vol
 added through `header` and `footer`.
 
 **Mouse**: click, drag and scroll as on a phone. Right click is Back, middle click is Home.
+Neovim reports the mouse in whole cells, so a click lands at the centre of its cell. Zoomed in, that can miss a
+small button: click again, and it tries another part of the cell.
 
 **Keyboard**: click the screen or press `i` to type, `<C-\><C-n>` to stop, as in a terminal buffer.
 While typing, `<Esc>` is Back and pasting works. Otherwise `q` hides, `Q` closes, `r` reloads, `R` rotates,

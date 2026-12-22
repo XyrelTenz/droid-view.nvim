@@ -14,6 +14,7 @@ use crate::emulator::proto::{
 };
 use crate::layout::{Layout, Rotation, to_pixel};
 use crate::rpc::{Peer, map};
+use super::aim::Aim;
 
 /// Longest run of characters typed key by key; anything longer is pasted.
 const MAX_TYPED: usize = 64;
@@ -61,6 +62,9 @@ pub struct Input {
     panel: (u32, u32),
     pub rotation: Rotation,
     touching: bool,
+    aim: Aim,
+    /// Vertical offset of the current touch, in cells.
+    offset: f64,
     scroll: Option<Scroll>,
 }
 
@@ -71,22 +75,40 @@ impl Input {
         peer: Peer,
         panel: (u32, u32),
     ) -> Self {
-        Self { events, client, peer, panel, rotation: Rotation::default(), touching: false, scroll: None }
+        Self {
+            events,
+            client,
+            peer,
+            panel,
+            rotation: Rotation::default(),
+            touching: false,
+            aim: Aim::default(),
+            offset: 0.0,
+            scroll: None,
+        }
     }
 
     /// The mouse as a finger. Coordinates are fractions of the window.
     pub fn pointer(&mut self, layout: Layout, phase: Phase, x: f64, y: f64) {
-        let Some(point) = layout.to_image(x, y, phase != Phase::Down) else { return };
         match phase {
+            Phase::Down if layout.to_image(x, y, false).is_none() => return,
             Phase::Down => {
                 self.end_scroll();
                 self.touching = true;
+                self.offset = self.aim.click((x, y), Instant::now());
             }
             _ if !self.touching => return,
-            Phase::Move => {}
+            Phase::Move => self.aim.reset(),
             Phase::Up => self.touching = false,
         }
+        let y = y + self.offset / layout.win_rows as f64;
+        let Some(point) = layout.to_image(x, y, true) else { return };
         self.touch(FINGER, point, self.touching);
+    }
+
+    /// Tell clicks that did something from those that missed.
+    pub fn screen_changed(&mut self) {
+        self.aim.reset();
     }
 
     /// Phone images have no mouse device, so a wheel click becomes a short
