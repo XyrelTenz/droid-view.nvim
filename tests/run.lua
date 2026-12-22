@@ -23,10 +23,12 @@ daemon.notify = function(method, args)
 end
 local droidview = require("droidview")
 local session = require("droidview.session")
-local header = require("droidview.ui.header")
+local toolbar = require("droidview.ui.toolbar")
 local keyboard = require("droidview.input.keyboard")
 local window = require("droidview.ui.window")
 
+-- What a 32-line editor leaves for the picture, and the panel's width around it.
+local ROWS, COLS, WIDTH = 30, 68, 71
 local failures, count = 0, 0
 local function eq(what, got, want)
   count = count + 1
@@ -68,7 +70,7 @@ local function open(layout)
   session.open("phone", false)
   handlers.connected({ avd = "phone", serial = "emulator-5554" })
   handlers.booted({ aspect = 0.5625, cell_aspect = 0.25, cell = { 8, 32 } })
-  handlers.layout(grid(0.5625, 70, 31))
+  handlers.layout(grid(0.5625, COLS, ROWS))
   settle()
 end
 
@@ -111,16 +113,16 @@ for name, cmd in pairs(SPLITS) do
     if layout == "left" or layout == "right" then
       local cfg = api.nvim_win_get_config(window.win)
       eq(what .. " covers the full height", { cfg.row, cfg.height }, { 0, 32 })
-      eq(what .. " covers the separator", cfg.width, 73)
-      eq(what .. " sits at the edge", cfg.col, layout == "left" and 0 or 228 - 73)
-      eq(what .. " reports the drawable size", last("resize"), { cols = 70, rows = 31 })
+      eq(what .. " covers the separator", cfg.width, WIDTH)
+      eq(what .. " sits at the edge", cfg.col, layout == "left" and 0 or 228 - WIDTH)
+      eq(what .. " reports the drawable size", last("resize"), { cols = COLS, rows = ROWS })
       local windows = user_windows()
       handlers.layout(grid(1 / 0.5625, 136, 19))
       settle()
       eq(what .. " widens for landscape", api.nvim_win_get_width(window.win), 137)
-      handlers.layout(grid(0.5625, 70, 31))
+      handlers.layout(grid(0.5625, COLS, ROWS))
       settle()
-      eq(what .. " returns to portrait", { api.nvim_win_get_width(window.win), user_windows() }, { 73, windows })
+      eq(what .. " returns to portrait", { api.nvim_win_get_width(window.win), user_windows() }, { WIDTH, windows })
     end
     api.nvim_win_close(popup, true)
     droidview.toggle()
@@ -145,33 +147,39 @@ for _, layout in ipairs({ "left", "right" }) do
   local width = api.nvim_win_get_width(window.win)
   local area = window.area()
   local center, right = area.col + (area.cols - 20) / 2, area.col + area.cols - 10
-  local function names(cols)
+  local footer = vim.o.lines - 1
+  local function names(bar, cols)
     return vim.iter(cols):map(function(col)
-      return header.at(col) or "none"
+      return toolbar.at(bar, col) or "none"
     end):totable()
   end
-  eq(layout .. " header", names({ center - 1, center, center + 5, center + 10, center + 15, center + 20 }), { "none", "back", "home", "recents", "power", "none" })
-  eq(layout .. " header, right", names({ right - 1, right + 1, right + 6, right + 10 }), { "none", "hide", "close", "none" })
-  local bar = api.nvim_eval_statusline(vim.wo[window.win].winbar, { winid = window.win, use_winbar = true, maxwidth = width }).str
-  local icon_cells = {}
-  for i, char in ipairs(vim.fn.split(bar, [[\zs]])) do
-    if vim.fn.char2nr(char) == 0x10EEEE then
-      icon_cells[#icon_cells + 1] = i - 1
+  --- Columns of a screen row that hold icons.
+  local function icon_cells(row)
+    local from, cells = api.nvim_win_get_config(window.win).col, {}
+    for col = 0, width - 1 do
+      if vim.fn.screenchar(row + 1, from + col + 1) == 0x10EEEE then
+        cells[#cells + 1] = col
+      end
     end
+    return { #cells, cells[1], cells[#cells] }
   end
-  eq(layout .. " header icons line up", { #icon_cells, icon_cells[1], icon_cells[#icon_cells] }, { 18, center + 1, right + 8 })
+  eq(layout .. " header", names("header", { right - 1, right + 1, right + 6, right + 10 }), { "none", "hide", "close", "none" })
+  eq(layout .. " footer", names("footer", { center - 1, center, center + 5, center + 10, center + 15, center + 20 }), { "none", "back", "home", "recents", "power", "none" })
+  eq(layout .. " header icons are drawn", icon_cells(0), { 6, right + 1, right + 8 })
+  eq(layout .. " footer icons are drawn", icon_cells(footer), { 12, center + 1, center + 18 })
+  eq(layout .. " picture is drawn", { icon_cells(1)[1], icon_cells(ROWS)[1] }, { COLS, COLS })
 
   api.nvim_set_current_win(window.others()[1])
-  click(center + 1, 0)
+  click(center + 1, footer)
   eq(layout .. " back button", last("key"), { key = "GoBack", mods = {} })
-  eq(layout .. " header buttons leave focus alone", window.is_focused(), false)
-  click(center + 17, 0)
+  eq(layout .. " buttons leave focus alone", window.is_focused(), false)
+  click(center + 17, footer)
   eq(layout .. " power button", last("key").key, "Power")
 
   local left = window.area().col
   click(left + 35, 1 + 15)
   local touch = last("touch")
-  eq(layout .. " touches the middle", { touch.phase, touch.x, touch.y }, { "up", 35.5 / 70, 15.5 / 31 })
+  eq(layout .. " touches the middle", { touch.phase, touch.x, touch.y }, { "up", 35.5 / COLS, 15.5 / ROWS })
   eq(layout .. " typing follows a click", { keyboard.is_typing(), window.is_focused() }, { true, true })
   api.nvim_input("a")
   settle()
@@ -207,8 +215,8 @@ for _, layout in ipairs({ "left", "right" }) do
     vim.o.columns, vim.o.lines = size[1], size[2]
     api.nvim_exec_autocmds("VimResized")
     settle()
-    local ideal = math.min(math.ceil((size[2] - 1) * 0.5625 / 0.25) + 2, math.floor(size[1] * 0.6))
-    eq(("%s refits at %dx%d"):format(layout, size[1], size[2]), last("resize"), { cols = ideal - 2, rows = size[2] - 1 })
+    local ideal = math.min(math.ceil((size[2] - 32 + ROWS) * 0.5625 / 0.25) + 2, math.floor(size[1] * 0.6))
+    eq(("%s refits at %dx%d"):format(layout, size[1], size[2]), last("resize"), { cols = ideal - 2, rows = size[2] - 32 + ROWS })
     eq(layout .. " has padding", window.area().cols + 3, api.nvim_win_get_width(window.win))
   end
   area = window.area()

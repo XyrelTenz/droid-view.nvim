@@ -15,13 +15,17 @@ M.defaults = {
     float = { width = 0.8, height = 0.85, border = "rounded" },
   },
 
-  -- The toolbar above the picture. When it is narrow, buttons at the end of
-  -- `center` are dropped first.
+  -- The buttons above and below the picture. When there is little room, those at
+  -- the end of `center` are dropped first.
+  -- Also available: "type", "rotate", "volume_down", "volume_up".
   header = {
-    -- Also available: "type", "rotate", "volume_down", "volume_up".
-    center = { "back", "home", "recents", "power" },
+    center = {},
     right = { "hide", "close" },
-    scale = 0.7, -- size of the icons, as a fraction of the line's height
+    scale = 0.7, -- size of all icons, as a fraction of the line's height
+  },
+  footer = {
+    center = { "back", "home", "recents", "power" },
+    right = {},
   },
 
   emulator = {
@@ -81,12 +85,14 @@ function M.setup(opts)
     return type(v) == "number" and v > 0 and v <= 1
   end, "a fraction up to 1")
   local names = require("droidview.ui.icons").NAMES
-  for _, part in ipairs({ "center", "right" }) do
-    vim.validate("header." .. part, o.header[part], function(list)
-      return vim.iter(list):all(function(name)
-        return vim.list_contains(names, name)
-      end)
-    end, "a list of: " .. table.concat(names, ", "))
+  for _, bar in ipairs({ "header", "footer" }) do
+    for _, part in ipairs({ "center", "right" }) do
+      vim.validate(bar .. "." .. part, o[bar][part], function(list)
+        return vim.iter(list):all(function(name)
+          return vim.list_contains(names, name)
+        end)
+      end, "a list of: " .. table.concat(names, ", "))
+    end
   end
   vim.validate("keymaps", o.keymaps, function(maps)
     return vim.iter(maps):all(function(name)

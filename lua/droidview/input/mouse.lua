@@ -3,16 +3,16 @@
 local actions = require("droidview.actions")
 local config = require("droidview.config")
 local device = require("droidview.device")
-local header = require("droidview.ui.header")
 local keyboard = require("droidview.input.keyboard")
 local screen = require("droidview.ui.screen")
+local toolbar = require("droidview.ui.toolbar")
 local window = require("droidview.ui.window")
 
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("droidview.mouse")
 --- What the left button went down on, until it is released.
-local held ---@type "header"|"edge"|"screen"|nil
+local held ---@type "header"|"footer"|"edge"|"padding"|"screen"|nil
 
 local function touch(phase, clamp)
   local x, y = screen.locate(clamp)
@@ -39,8 +39,8 @@ local function press()
         keyboard.capture(true)
       end
     end)
-  elseif target == "header" then
-    vim.schedule(actions[header.at(col)] or focus)
+  elseif target == "header" or target == "footer" then
+    vim.schedule(actions[toolbar.at(target, col)] or focus)
   end
   return target ~= nil
 end

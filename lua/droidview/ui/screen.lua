@@ -38,31 +38,37 @@ function M.highlight()
   end
 end
 
+--- Fill the buffer with the picture's cells, and blanks for the rest.
 function M.draw()
-  if not (grid and window.is_open()) then
+  if not window.is_open() then
     return
   end
   local lines = {}
-  for _ = 1, grid.row do
-    lines[#lines + 1] = ""
+  for row = 1, vim.fn.getwininfo(window.win)[1].height do
+    lines[row] = ""
   end
-  -- Naming row and column in every cell, not just the first of a line, keeps
-  -- the picture intact when a float covers part of it.
-  local pad = (" "):rep(window.area().col + grid.col)
-  for row = 1, grid.rows do
-    local cell = PLACEHOLDER .. diacritics[row]
-    lines[#lines + 1] = pad .. cell .. table.concat(diacritics, cell, 1, grid.cols)
+  if grid then
+    local pad = (" "):rep(window.area().col + grid.col)
+    for row = 1, grid.rows do
+      -- Naming row and column in every cell, not just the first of a line, keeps
+      -- the picture intact when a float covers part of it.
+      local cell = PLACEHOLDER .. diacritics[row]
+      lines[grid.row + row] = pad .. cell .. table.concat(diacritics, cell, 1, grid.cols)
+    end
   end
   local buf = window.buf
   vim.bo[buf].modifiable = true
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
-  api.nvim_buf_set_extmark(buf, ns, grid.row, 0, {
-    end_row = #lines - 1,
-    end_col = #lines[#lines],
-    hl_group = "DroidViewImage",
-  })
+  if grid then
+    local last = grid.row + grid.rows
+    api.nvim_buf_set_extmark(buf, ns, grid.row, 0, {
+      end_row = last - 1,
+      end_col = #lines[last],
+      hl_group = "DroidViewImage",
+    })
+  end
   api.nvim_win_call(window.win, function()
     vim.fn.winrestview({ topline = 1, leftcol = 0, lnum = 1, col = 0 })
   end)

@@ -1,5 +1,5 @@
 -- Button icons, drawn as small images: a glyph can be no larger than the text.
--- They are placed like the picture, by Unicode placeholders in the header.
+-- They are placed like the picture, by Unicode placeholders in the toolbar.
 local diacritics = require("droidview.ui.diacritics")
 
 local M = {}
@@ -143,12 +143,17 @@ end
 
 function M.text(name)
   local cell = PLACEHOLDER .. diacritics[1]
-  return "%#DroidViewIcon_" .. name .. "#" .. cell .. table.concat(diacritics, cell, 1, M.COLS)
+  return cell .. table.concat(diacritics, cell, 1, M.COLS)
+end
+
+--- Highlight group that makes text() show the icon.
+function M.group(name)
+  return "DroidViewIcon_" .. name
 end
 
 function M.highlight()
   for name, id in pairs(ids) do
-    api.nvim_set_hl(0, "DroidViewIcon_" .. name, { fg = id, nocombine = true })
+    api.nvim_set_hl(0, M.group(name), { fg = id, nocombine = true })
   end
 end
 

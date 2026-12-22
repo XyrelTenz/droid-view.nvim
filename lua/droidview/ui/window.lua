@@ -68,18 +68,32 @@ function M.panel()
   end
 end
 
+--- Rows taken by the header, which is the winbar, and the footer.
+local function bar_rows()
+  local footer = config.options.footer
+  return 1, #footer.center + #footer.right > 0 and 1 or 0
+end
+
+--- Buffer line of the footer, zero-based, if there is one.
+---@return integer?
+function M.footer_line()
+  local _, footer = bar_rows()
+  return footer > 0 and vim.fn.getwininfo(M.win)[1].height - 1 or nil
+end
+
 ---@return { col: integer, cols: integer, rows: integer } col: offset from the window's left
 function M.area()
+  local _, footer = bar_rows()
   local pad, edge = padding(), side() and EDGE or 0
   return {
     col = pad + (side() == "right" and edge or 0),
     cols = math.max(1, api.nvim_win_get_width(M.win) - 2 * pad - edge),
-    rows = vim.fn.getwininfo(M.win)[1].height,
+    rows = math.max(1, vim.fn.getwininfo(M.win)[1].height - footer),
   }
 end
 
 --- What the mouse points at, with zero-based cell coordinates within it.
----@return "header"|"edge"|"padding"|"screen"|nil, integer col, integer row
+---@return "header"|"footer"|"edge"|"padding"|"screen"|nil, integer col, integer row
 function M.hit()
   local pos = vim.fn.getmousepos()
   if pos.winid ~= M.win or not M.is_visible() then
@@ -102,6 +116,8 @@ function M.hit()
   end
   if (side() == "right" and before_area) or (side() == "left" and after_area) then
     return "edge", 0, 0
+  elseif row - 1 == M.footer_line() then
+    return "footer", col, 0
   elseif before_area or after_area or row > area.rows then
     return "padding", 0, 0
   end
@@ -138,6 +154,12 @@ local function panel_config()
   }
 end
 
+--- Rows of a window that are not for the picture.
+local function extra_rows()
+  local header, footer = bar_rows()
+  return header + footer
+end
+
 --- Spacer width at which the picture fills the panel's height.
 ---@param shape droidview.Shape?
 local function ideal_width(shape)
@@ -145,7 +167,7 @@ local function ideal_width(shape)
   if not (w.fit and shape) then
     return math.max(MIN_WIDTH, math.floor(vim.o.columns * w.size))
   end
-  local width = math.ceil((panel_height() - 1) * shape.aspect / shape.cell_aspect) + 2 * padding()
+  local width = math.ceil((panel_height() - extra_rows()) * shape.aspect / shape.cell_aspect) + 2 * padding()
   return math.max(MIN_WIDTH, math.min(width, math.floor(vim.o.columns * 0.6)))
 end
 
@@ -367,10 +389,10 @@ function M.fit(shape, force)
   end
   if w.layout == "float" then
     local max_width, max_height = float_size()
-    local width = math.min(max_width, math.ceil(max_height * shape.aspect / shape.cell_aspect))
+    local width = math.min(max_width, math.ceil((max_height - extra_rows()) * shape.aspect / shape.cell_aspect))
     if force or not fitted or math.abs(width - fitted) > 1 then
       fitted = width
-      local height = math.min(max_height, math.ceil(width * shape.cell_aspect / shape.aspect) + 1)
+      local height = math.min(max_height, math.ceil(width * shape.cell_aspect / shape.aspect) + extra_rows())
       api.nvim_win_set_config(M.win, float_config(width, height))
     end
   elseif side() then

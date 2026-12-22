@@ -2,13 +2,13 @@
 local config = require("droidview.config")
 local cursor = require("droidview.ui.cursor")
 local daemon = require("droidview.daemon")
-local header = require("droidview.ui.header")
 local icons = require("droidview.ui.icons")
 local keyboard = require("droidview.input.keyboard")
 local lines = require("droidview.ui.lines")
 local loader = require("droidview.ui.loader")
 local mouse = require("droidview.input.mouse")
 local screen = require("droidview.ui.screen")
+local toolbar = require("droidview.ui.toolbar")
 local window = require("droidview.ui.window")
 
 local M = {}
@@ -31,9 +31,9 @@ function M.notify(message, level)
   vim.notify(message, level or vim.log.levels.INFO, { title = "Android emulator" })
 end
 
-local function draw_header()
+local function draw_toolbar()
   local known = screen.shape() or shape
-  header.draw(keyboard.is_typing(), known and known.cell)
+  toolbar.draw(keyboard.is_typing(), known and known.cell)
 end
 
 --- Bring window, lines and daemon in step with the editor.
@@ -51,15 +51,13 @@ local function sync(force)
   lines.install()
   local visible = window.is_visible()
   if visible then
-    draw_header()
     local area = window.area()
     if force or area.cols ~= sent.cols or area.rows ~= sent.rows then
       sent.cols, sent.rows = area.cols, area.rows
       daemon.notify("resize", { cols = area.cols, rows = area.rows })
-    end
-    if force then
       screen.draw()
     end
+    draw_toolbar()
   end
   if visible ~= sent.visible then
     sent.visible = visible
@@ -85,8 +83,8 @@ end
 
 local function highlight()
   screen.highlight()
-  header.highlight()
-  draw_header()
+  toolbar.highlight()
+  draw_toolbar()
 end
 
 local function watch()
@@ -131,12 +129,12 @@ local function show(focus)
     return focus and window.focus()
   end
   window.open(focus, screen.shape() or shape)
-  header.reset()
-  highlight()
+  toolbar.reset()
   screen.draw()
+  highlight()
   watch()
   mouse.attach()
-  keyboard.attach(draw_header)
+  keyboard.attach(draw_toolbar)
   if focus then
     cursor.hide()
   end
@@ -253,6 +251,7 @@ daemon.setup({
   layout = function(data)
     screen.set(data)
     window.fit(data)
+    draw_toolbar()
     queue_sync() -- Fitting may have resized the window.
   end,
   closed = ended,
