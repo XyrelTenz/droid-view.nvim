@@ -291,11 +291,32 @@ local function test_idle()
   config.options.idle_after = after
 end
 
+local function test_provider()
+  local path = vim.env.PATH
+  local function provider(name)
+    config.setup({ emulator = { provider = name } })
+    return daemon.provider()
+  end
+  local bin = vim.fn.tempname()
+  vim.fn.mkdir(bin)
+  vim.fn.writefile({ "#!/bin/sh" }, bin .. "/flutter")
+  vim.fn.setfperm(bin .. "/flutter", "rwx------")
+  vim.env.PATH = bin
+  eq("starts emulators through flutter", provider(nil), "flutter")
+  eq("or as told", { provider("android"), provider("avd") }, { "android", "avd" })
+  vim.env.PATH = "/nonexistent"
+  eq("does without flutter", { provider(nil), provider("android") }, { "avd", "android" })
+  vim.env.PATH = path
+  eq("rejects other providers", pcall(provider, "studio"), false)
+  config.setup()
+end
+
 coroutine.wrap(function()
   local ok, err = xpcall(function()
     test_layouts()
     test_input()
     test_idle()
+    test_provider()
   end, debug.traceback)
   if not ok then
     failures = failures + 1

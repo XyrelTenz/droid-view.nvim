@@ -67,6 +67,16 @@ local function ui_pid()
   end
 end
 
+--- What starts emulators. Flutter is the default but not a requirement.
+---@return "flutter"|"android"|"avd"
+function M.provider()
+  local provider = config.options.emulator.provider
+  if provider == "flutter" and vim.fn.executable("flutter") == 0 then
+    return "avd"
+  end
+  return provider
+end
+
 --- Connect to an emulator, booting it if needed. Frames flow once a `resize`
 --- and `visible` follow.
 ---@param avd string? nil: the running one, or ask
@@ -88,6 +98,7 @@ function M.start(avd, cold_boot)
     ui_pid = ui_pid(),
     cell = o.cell_size,
     launch = {
+      provider = M.provider(),
       sdk = o.emulator.sdk and vim.fs.normalize(o.emulator.sdk),
       gpu = o.emulator.gpu,
       args = o.emulator.args,

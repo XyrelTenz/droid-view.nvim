@@ -2,7 +2,7 @@ local M = {}
 
 ---@class droidview.Config
 M.defaults = {
-  -- AVD to open, as listed by `flutter emulators`. nil: use the running one, or ask.
+  -- AVD to open, by its id. nil: use the running one, or ask.
   avd = nil, ---@type string?
   max_fps = 60,
   -- After this many seconds without a key, click or focus the picture slows down to
@@ -39,6 +39,9 @@ M.defaults = {
   },
 
   emulator = {
+    -- What lists and starts emulators: `flutter emulators`, Google's Android CLI
+    -- (`android emulator`), or the SDK's own `emulator -avd`.
+    provider = "flutter", ---@type "flutter"|"android"|"avd"
     sdk = nil, ---@type string? default: $ANDROID_HOME
     gpu = "host", -- passed to `emulator -gpu`; try "swiftshader_indirect" if boot fails
     cold_boot = "ask", ---@type boolean|"ask" whether to skip the saved state
@@ -82,6 +85,7 @@ end
 function M.setup(opts)
   local o = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
   vim.validate("window.layout", o.window.layout, one_of("right", "left", "top", "bottom", "float"))
+  vim.validate("emulator.provider", o.emulator.provider, one_of("flutter", "android", "avd"))
   vim.validate("emulator.on_exit", o.emulator.on_exit, one_of("shutdown", "keep"))
   vim.validate("emulator.cold_boot", o.emulator.cold_boot, one_of(true, false, "ask"))
   vim.validate("window.size", o.window.size, function(v)
