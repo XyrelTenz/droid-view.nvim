@@ -23,7 +23,7 @@ A live, interactive Android emulator in a panel beside your code.
 - Linux, Neovim 0.13+, `termguicolors`
 - Ghostty or Kitty, running locally and not inside tmux or Zellij
 - Android SDK with the emulator and at least one AVD (`flutter emulators` lists them), `$ANDROID_HOME` set
-- Rust 1.88+ to build; Flutter is optional
+- Rust 1.88+ to build; Flutter and the Android CLI are optional, see [Providers](#providers)
 
 ## Installation
 
@@ -127,6 +127,7 @@ require("droidview").setup({
     gap = 6,
   },
   emulator = {
+    provider = "flutter",    -- what starts emulators: flutter, android, avd; see below
     sdk = nil,               -- default: $ANDROID_HOME
     gpu = "host",            -- `emulator -gpu` mode
     cold_boot = "ask",       -- or true / false
@@ -146,3 +147,17 @@ require("droidview").setup({
   bin = nil,
 })
 ```
+
+### Providers
+
+`emulator.provider` chooses what lists and starts emulators:
+
+| | Runs | Needs |
+| --- | --- | --- |
+| `"flutter"` (default) | `flutter emulators --launch <avd>` | Flutter; without it, `"avd"` is used |
+| `"android"` | `android emulator start <avd>` | Google's [Android CLI](https://developer.android.com/tools/agents/android-cli) |
+| `"avd"` | `emulator -avd <avd>` | Only the SDK |
+
+All three start the emulator without a window of its own, and with your `gpu` and `args`. Flutter and the
+Android CLI have no options for that, so they are given a copy of the SDK made of links, in
+`~/.cache/droidview`, whose `emulator` adds them. An emulator that is already running is used as it is.
