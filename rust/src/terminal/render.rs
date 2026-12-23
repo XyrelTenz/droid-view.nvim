@@ -30,6 +30,9 @@ const MAX_IN_FLIGHT: usize = 2;
 const BUFFERS: usize = MAX_IN_FLIGHT + 2;
 /// Generous, because Neovim itself may be busy when it relays the commands.
 const STALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often to look whether the terminal has read a frame: often at first, then
+/// ever less, as one that is suspended or hidden may take hours.
+const POLL: (Duration, Duration) = (Duration::from_millis(1), Duration::from_millis(100));
 
 #[derive(Clone)]
 pub struct Frame {
@@ -57,6 +60,7 @@ struct State {
     frame: Option<Frame>,
     dirty: bool,
     visible: bool,
+    idle: bool,
     stop: bool,
     stats: Stats,
 }
@@ -84,13 +88,13 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn spawn(image_id: u32, max_fps: Option<u32>, peer: Peer) -> Result<Self> {
+    pub fn spawn(image_id: u32, max_fps: Option<u32>, idle_fps: Option<f64>, peer: Peer) -> Result<Self> {
         let shared = Arc::new(Shared::default());
         let worker = Worker {
             shared: shared.clone(),
             image_id,
-            // A little under the nominal period, so jitter does not halve the rate.
-            min_interval: max_fps.map_or(Duration::ZERO, |fps| Duration::from_secs_f64(0.9 / fps as f64)),
+            min_interval: interval(max_fps.map(f64::from)),
+            idle_interval: interval(idle_fps),
             peer,
             buffers: VecDeque::with_capacity(BUFFERS),
             in_flight: VecDeque::new(),
@@ -124,6 +128,10 @@ impl Renderer {
         });
     }
 
+    pub fn set_idle(&self, idle: bool) {
+        self.shared.update(|s| s.idle = idle);
+    }
+
     pub fn stats(&self) -> Stats {
         self.shared.lock().stats
     }
@@ -148,6 +156,7 @@ struct Worker {
     shared: Arc<Shared>,
     image_id: u32,
     min_interval: Duration,
+    idle_interval: Duration,
     peer: Peer,
     /// Least recently used first, all of the current frame size.
     buffers: VecDeque<Buffer>,
@@ -168,7 +177,11 @@ impl Worker {
                 break;
             }
 
-            let early = last.map_or(Duration::ZERO, |t| self.min_interval.saturating_sub(t.elapsed()));
+            let interval = match state.idle {
+                true => self.idle_interval.max(self.min_interval),
+                false => self.min_interval,
+            };
+            let early = last.map_or(Duration::ZERO, |t| interval.saturating_sub(t.elapsed()));
             if !early.is_zero() {
                 drop(self.shared.wake.wait_timeout(state, early));
                 continue;
@@ -180,7 +193,7 @@ impl Worker {
             if self.in_flight.len() >= MAX_IN_FLIGHT {
                 let since = *stalled_since.get_or_insert_with(Instant::now);
                 if since.elapsed() < STALL_TIMEOUT {
-                    drop(self.shared.wake.wait_timeout(state, Duration::from_millis(1)));
+                    drop(self.shared.wake.wait_timeout(state, poll_interval(since.elapsed())));
                     continue;
                 }
                 if !std::mem::replace(&mut warned, true) {
@@ -235,6 +248,16 @@ impl Worker {
     }
 }
 
+/// A little under the nominal period, so jitter does not halve the rate.
+fn interval(fps: Option<f64>) -> Duration {
+    fps.map_or(Duration::ZERO, |fps| Duration::try_from_secs_f64(0.9 / fps).unwrap_or(Duration::MAX))
+}
+
+/// Adds at most an eighth to the wait so far.
+fn poll_interval(waited: Duration) -> Duration {
+    (waited / 8).clamp(POLL.0, POLL.1)
+}
+
 /// Transmit from shared memory and (re)create the virtual placement.
 /// `q=2` silences replies, which Neovim would otherwise read as typed input.
 fn frame_command(id: u32, f: &Frame, shm_name: &str) -> String {
@@ -254,4 +277,55 @@ fn delete_command(id: u32) -> String {
 
 fn now_us() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(pixels: &Shm) -> Frame {
+        let pixels = Arc::new(pixels.file.try_clone().unwrap());
+        Frame { pixels, width: 8, height: 8, cols: 1, rows: 1, timestamp_us: 0 }
+    }
+
+    /// Submit a frame every 5 ms for `time`; returns how many were shown.
+    fn shown(renderer: &Renderer, pixels: &Shm, time: Duration) -> u64 {
+        let (before, end) = (renderer.stats().shown, Instant::now() + time);
+        while Instant::now() < end {
+            renderer.submit(frame(pixels));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        renderer.stats().shown - before
+    }
+
+    #[test]
+    fn slows_down_while_idle() {
+        let (peer, mut out) = Peer::channel();
+        // A terminal that reads every frame at once.
+        std::thread::spawn(move || {
+            while let Some(message) = out.blocking_recv() {
+                let text = String::from_utf8_lossy(&message).into_owned();
+                let Some((_, rest)) = text.split_once("r=1;") else { continue };
+                let name = BASE64.decode(rest.split('\x1b').next().unwrap()).unwrap();
+                let name = String::from_utf8(name).unwrap();
+                std::fs::remove_file(format!("/dev/shm{name}")).unwrap();
+            }
+        });
+        let pixels = Shm::create(8 * 8 * 4).unwrap();
+        let renderer = Renderer::spawn(1, Some(100), Some(5.0), peer).unwrap();
+        renderer.set_visible(true);
+        let time = Duration::from_millis(600);
+        assert!(shown(&renderer, &pixels, time) > 15);
+        renderer.set_idle(true);
+        assert!((2..=5).contains(&shown(&renderer, &pixels, time)));
+        renderer.set_idle(false);
+        assert!(shown(&renderer, &pixels, time) > 15);
+    }
+
+    #[test]
+    fn looks_less_often_the_longer_the_terminal_takes() {
+        assert_eq!(poll_interval(Duration::ZERO), POLL.0);
+        assert_eq!(poll_interval(Duration::from_millis(400)), Duration::from_millis(50));
+        assert_eq!(poll_interval(STALL_TIMEOUT), POLL.1);
+    }
 }

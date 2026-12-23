@@ -246,10 +246,56 @@ end
 
 end
 
+local function test_idle()
+  vim.cmd("silent! only")
+  local after = config.options.idle_after
+  config.options.idle_after = 0.1
+  open("left")
+  local from = #sent
+  local function states()
+    return vim.iter(vim.list_slice(sent, from + 1)):filter(function(call)
+      return call[1] == "idle"
+    end):map(function(call)
+      return call[2].idle
+    end):totable()
+  end
+  local function pause()
+    for _ = 1, 12 do
+      settle()
+    end
+  end
+  for _ = 1, 12 do
+    api.nvim_input("l")
+    settle()
+  end
+  eq("keys keep it awake", states(), {})
+  pause()
+  eq("slows down when nobody is there", states(), { true })
+  api.nvim_input("l")
+  settle()
+  eq("a key speeds it up", states(), { true, false })
+  pause()
+  api.nvim_exec_autocmds("FocusGained", {})
+  eq("so does focus", states(), { true, false, true, false })
+  pause()
+  droidview.hide()
+  pause()
+  eq("hiding ends it", states(), { true, false, true, false, true, false })
+  droidview.close()
+  config.options.idle_after = 0
+  open("left")
+  from = #sent
+  pause()
+  eq("can be turned off", states(), {})
+  droidview.close()
+  config.options.idle_after = after
+end
+
 coroutine.wrap(function()
   local ok, err = xpcall(function()
     test_layouts()
     test_input()
+    test_idle()
   end, debug.traceback)
   if not ok then
     failures = failures + 1

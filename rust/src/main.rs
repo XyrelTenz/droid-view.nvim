@@ -36,6 +36,8 @@ struct Start {
     /// Cell size in pixels, for terminals that do not report one.
     cell: Option<(f64, f64)>,
     max_fps: Option<u32>,
+    /// Frame rate while nobody is using Neovim.
+    idle_fps: Option<f64>,
     #[serde(default)]
     launch: LaunchOptions,
 }
@@ -139,6 +141,10 @@ impl App {
             visible: bool,
         }
         #[derive(Deserialize)]
+        struct IdleArgs {
+            idle: bool,
+        }
+        #[derive(Deserialize)]
         struct AvdArgs {
             avd: String,
         }
@@ -161,6 +167,7 @@ impl App {
             }
             "resize" => Command::Resize(call.parse()?),
             "visible" => Command::Visible(call.parse::<VisibleArgs>()?.visible),
+            "idle" => Command::Idle(call.parse::<IdleArgs>()?.idle),
             "refresh" => Command::Refresh,
             "touch" => {
                 let (Point { x, y }, TouchArgs { phase }) = (call.parse()?, call.parse()?);
@@ -197,7 +204,7 @@ impl App {
         // 24-bit and non-zero: it doubles as the placeholder cells' colour.
         let image_id = 0x40_0000 | (std::process::id() & 0x3f_ffff);
         let task = tokio::spawn(async move {
-            let Start { avd, cols, rows, visible, cell, max_fps, launch, .. } = args;
+            let Start { avd, cols, rows, visible, cell, max_fps, idle_fps, launch, .. } = args;
             let mut config = session::Config {
                 size: Size { cols, rows },
                 visible,
@@ -205,6 +212,7 @@ impl App {
                 tty,
                 image_id,
                 max_fps: max_fps.filter(|&f| f > 0),
+                idle_fps: idle_fps.filter(|&f| f > 0.0),
             };
             let prepare = prepare(avd, &launch, &peer, &fleet);
             tokio::pin!(prepare);

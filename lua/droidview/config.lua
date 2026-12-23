@@ -5,6 +5,10 @@ M.defaults = {
   -- AVD to open, as listed by `flutter emulators`. nil: use the running one, or ask.
   avd = nil, ---@type string?
   max_fps = 60,
+  -- After this many seconds without a key, click or focus the picture slows down to
+  -- `idle_fps`, until the next one. 0: never.
+  idle_after = 60,
+  idle_fps = 5,
 
   window = {
     -- "right" and "left" are panels over the full height of the editor.
@@ -93,6 +97,12 @@ function M.setup(opts)
     vim.validate(bar .. ".gap", o[bar].gap, whole, "a whole number")
   end
   vim.validate("max_fps", o.max_fps, "number")
+  vim.validate("idle_after", o.idle_after, function(v)
+    return type(v) == "number" and v >= 0
+  end, "a number of seconds")
+  vim.validate("idle_fps", o.idle_fps, function(v)
+    return type(v) == "number" and v > 0
+  end, "a number above 0")
   vim.validate("header.scale", o.header.scale, function(v)
     return type(v) == "number" and v > 0 and v <= 1
   end, "a fraction up to 1")

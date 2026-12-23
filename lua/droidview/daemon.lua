@@ -83,6 +83,7 @@ function M.start(avd, cold_boot)
     rows = 0,
     visible = false,
     max_fps = math.floor(o.max_fps),
+    idle_fps = o.idle_fps,
     tty = o.tty,
     ui_pid = ui_pid(),
     cell = o.cell_size,

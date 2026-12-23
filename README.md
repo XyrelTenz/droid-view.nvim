@@ -103,6 +103,8 @@ Defaults; pass only what you change.
 require("droidview").setup({
   avd = nil,                 -- AVD to open by default
   max_fps = 60,              -- 0: unlimited
+  idle_after = 60,           -- seconds without a key, click or focus until it slows down; 0: never
+  idle_fps = 5,              -- and to what
   window = {
     layout = "right",        -- right, left, top, bottom, float
     size = 0.35,             -- fraction of the editor taken, unless `fit` decides

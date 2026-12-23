@@ -39,6 +39,8 @@ pub struct Size {
 pub enum Command {
     Resize(Size),
     Visible(bool),
+    /// Nobody is using Neovim, so draw less often.
+    Idle(bool),
     Refresh,
     /// Window-normalised coordinates, 0..1.
     Touch { phase: Phase, x: f64, y: f64 },
@@ -57,6 +59,7 @@ pub struct Config {
     pub tty: Tty,
     pub image_id: u32,
     pub max_fps: Option<u32>,
+    pub idle_fps: Option<f64>,
 }
 
 impl Config {
@@ -108,7 +111,7 @@ pub async fn run(
     ]);
     let boot_task = tokio::spawn(watch_boot(client.clone(), peer.clone(), shape));
 
-    let renderer = Renderer::spawn(config.image_id, config.max_fps, peer.clone())?;
+    let renderer = Renderer::spawn(config.image_id, config.max_fps, config.idle_fps, peer.clone())?;
     renderer.set_visible(config.visible);
     let mut s = Session {
         input: Input::new(events, client.clone(), peer.clone(), panel),
@@ -288,6 +291,7 @@ impl Session {
                 self.restart_at = Some(Instant::now());
             }
             Command::Visible(_) => {}
+            Command::Idle(idle) => self.renderer.set_idle(idle),
             Command::Refresh => self.redraw(),
             Command::Touch { phase, x, y } => {
                 if let Some(layout) = self.layout {
