@@ -42,10 +42,14 @@ function M.check()
   else
     h.error("No emulator at " .. emulator, "Set $ANDROID_HOME or `emulator.sdk`")
   end
-  if vim.fn.executable("flutter") == 1 then
-    h.ok("Listing AVDs with `flutter emulators`")
+  local wanted, provider = config.emulator.provider, require("droidview.daemon").provider()
+  local commands = { flutter = "flutter emulators", android = "android emulator", avd = "emulator -avd" }
+  if provider ~= wanted then
+    h.info(("%s not in PATH; starting emulators with `%s`"):format(wanted, commands[provider]))
+  elseif provider ~= "avd" and vim.fn.executable(provider) == 0 then
+    h.error(provider .. " not in PATH", "Install it, or choose another `emulator.provider`")
   else
-    h.info("flutter not in PATH; listing AVDs with `emulator -list-avds`")
+    h.ok(("Starting emulators with `%s`"):format(commands[provider]))
   end
   if vim.uv.fs_access("/dev/kvm", "RW") then
     h.ok("KVM is available")
