@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
+use std::io::ErrorKind;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -30,9 +32,153 @@ pub type Client = EmulatorControllerClient<InterceptedService<Channel, Auth>>;
 const LEASH_SECS: u64 = 120;
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What lists and starts emulators.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(try_from = "String")]
+pub enum Provider {
+    /// `flutter emulators`
+    Flutter,
+    /// `android emulator`, Google's Android CLI
+    Android,
+    /// The SDK's own `emulator -avd`
+    #[default]
+    Avd,
+}
+
+/// By hand because rmpv cannot deserialise an enum from a plain string.
+impl TryFrom<String> for Provider {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        match name.as_str() {
+            "flutter" => Ok(Self::Flutter),
+            "android" => Ok(Self::Android),
+            "avd" => Ok(Self::Avd),
+            _ => Err(format!("unknown emulator provider `{name}`")),
+        }
+    }
+}
+
+impl Provider {
+    /// The tool itself, set up to use `sdk`. Not for `Avd`, which has none.
+    fn tool(self, sdk: Option<&Path>) -> Command {
+        let mut cmd;
+        if self == Self::Android {
+            cmd = Command::new("android");
+            cmd.args(sdk.map(|sdk| format!("--sdk={}", sdk.display()))).arg("emulator");
+        } else {
+            cmd = Command::new("flutter");
+            cmd.args(["--no-version-check", "emulators"]);
+        }
+        if let Some(sdk) = sdk {
+            cmd.env("ANDROID_HOME", sdk).env("ANDROID_SDK_ROOT", sdk);
+        }
+        cmd
+    }
+
+    /// Start `avd` with `args` for the emulator, wherever it comes from.
+    fn launch(self, emulator: &Path, avd: &str, cold: bool, args: &[String]) -> Result<Command> {
+        if self == Self::Avd {
+            let mut cmd = Command::new(emulator);
+            cmd.args(["-avd", avd]).args(cold.then_some("-no-snapshot-load")).args(args);
+            return Ok(cmd);
+        }
+        let sdk = emulator.ancestors().nth(2).context("the emulator is not in an SDK")?;
+        let cache = cache_dir()?;
+        let wrapped = wrap_sdk(sdk, &cache)?;
+        let mut cmd = self.tool(Some(&wrapped));
+        cmd.env("DROIDVIEW_SDK", sdk).env("DROIDVIEW_ARGS", args.join("\n"));
+        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+            cmd.env("DROIDVIEW_CONFIG_HOME", config);
+        }
+        if self == Self::Flutter {
+            cmd.env("XDG_CONFIG_HOME", flutter_config(&wrapped, &cache)?);
+        }
+        match self {
+            Self::Android => cmd.arg("start").args(cold.then_some("--cold")).arg(avd),
+            _ => cmd.args(["--launch", avd]).args(cold.then_some("--cold")),
+        };
+        Ok(cmd)
+    }
+}
+
+/// Runs the real emulator with the arguments that the tool in between has no
+/// options for, unless it is only asked for information.
+const WRAPPER: &str = r#"#!/bin/sh
+export ANDROID_HOME="$DROIDVIEW_SDK" ANDROID_SDK_ROOT="$DROIDVIEW_SDK"
+unset XDG_CONFIG_HOME
+[ -z "$DROIDVIEW_CONFIG_HOME" ] || export XDG_CONFIG_HOME="$DROIDVIEW_CONFIG_HOME"
+case " $*" in
+*" -avd "* | *" @"*)
+    set -f
+    IFS='
+'
+    exec "$DROIDVIEW_SDK/emulator/emulator" "$@" $DROIDVIEW_ARGS
+    ;;
+esac
+exec "$DROIDVIEW_SDK/emulator/emulator" "$@"
+"#;
+
+fn cache_dir() -> Result<PathBuf> {
+    let env = |k| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute());
+    let cache = env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")));
+    Ok(cache.context("neither $XDG_CACHE_HOME nor $HOME is set")?.join("droidview"))
+}
+
+/// An SDK in `dir` that is `sdk` through links, but for the emulator's `WRAPPER`.
+/// Made afresh, as either may have changed. Safe to repeat while in use.
+fn wrap_sdk(sdk: &Path, dir: &Path) -> Result<PathBuf> {
+    let wrapped = dir.join("sdk");
+    let emulator = wrapped.join("emulator");
+    fs::create_dir_all(&emulator).with_context(|| format!("creating {}", emulator.display()))?;
+    link_all(sdk, &wrapped, "emulator")?;
+    link_all(&sdk.join("emulator"), &emulator, "emulator")?;
+    replace(&emulator.join("emulator"), WRAPPER)?;
+    Ok(wrapped)
+}
+
+/// A directory with settings that make Flutter use `sdk`. What the user chose with
+/// `flutter config --android-sdk` would otherwise go before $ANDROID_HOME.
+fn flutter_config(sdk: &Path, dir: &Path) -> Result<PathBuf> {
+    let config = dir.join("flutter");
+    fs::create_dir_all(&config).with_context(|| format!("creating {}", config.display()))?;
+    replace(&config.join("settings"), &format!("{{\"android-sdk\": {:?}}}\n", sdk.display().to_string()))?;
+    Ok(config)
+}
+
+/// Write an executable file by rename, as someone may be reading the old one.
+fn replace(path: &Path, content: &str) -> Result<()> {
+    if fs::read_to_string(path).ok().as_deref() != Some(content) {
+        let new = path.with_extension(std::process::id().to_string());
+        fs::write(&new, content)?;
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755))?;
+        fs::rename(&new, path)?;
+    }
+    Ok(())
+}
+
+/// Link everything in `from` into `to`, except `skip`, and drop other links.
+fn link_all(from: &Path, to: &Path, skip: &str) -> Result<()> {
+    for entry in fs::read_dir(to)?.flatten() {
+        let target = fs::read_link(entry.path());
+        if target.is_ok_and(|t| t != from.join(entry.file_name()) || !t.exists()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    let entries = fs::read_dir(from).with_context(|| format!("reading {}", from.display()))?;
+    for entry in entries.flatten().filter(|e| e.file_name() != skip) {
+        match symlink(entry.path(), to.join(entry.file_name())) {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct LaunchOptions {
+    pub provider: Provider,
     pub sdk: Option<String>,
     pub gpu: Option<String>,
     pub args: Vec<String>,
@@ -69,8 +215,8 @@ impl Instance {
         })
     }
 
-    /// Emulators started by Android Studio or `flutter emulators --launch` only
-    /// accept tokens signed by Android Studio, so they cannot be mirrored.
+    /// Some emulators started elsewhere only accept tokens signed by Android
+    /// Studio, so they cannot be mirrored.
     pub fn attachable(&self) -> bool {
         self.port.is_some() && !self.needs_jwt
     }
@@ -135,28 +281,34 @@ pub struct Avd {
     pub name: String,
 }
 
-/// List AVDs through `flutter emulators`, or the SDK when Flutter is missing.
-pub async fn list_avds(sdk: Option<&str>) -> Result<Vec<Avd>> {
-    let mut flutter = Command::new("flutter");
-    flutter.args(["--no-version-check", "emulators"]);
-    if let Ok(out) = output(&mut flutter, Duration::from_secs(20)).await {
-        let avds = parse_flutter(&out);
-        if !avds.is_empty() {
-            return Ok(avds);
+/// List AVDs through `provider`, or the SDK should that fail.
+pub async fn list_avds(provider: Provider, sdk: Option<&str>) -> Result<Vec<Avd>> {
+    let mut cmd = provider.tool(sdk.map(Path::new));
+    let avds = match provider {
+        Provider::Flutter => {
+            output(&mut cmd, Duration::from_secs(20)).await.map(|out| parse_flutter(&out))
         }
+        Provider::Android => {
+            output(cmd.arg("list"), Duration::from_secs(20)).await.map(|out| parse_ids(&out))
+        }
+        Provider::Avd => Ok(Vec::new()),
+    };
+    if let Ok(avds) = avds
+        && !avds.is_empty()
+    {
+        return Ok(avds);
     }
-    let out = output(
-        Command::new(emulator_binary(sdk)?).arg("-list-avds"),
-        Duration::from_secs(10),
-    )
-    .await?;
-    Ok(out
-        .lines()
+    let mut cmd = Command::new(emulator_binary(sdk)?);
+    Ok(parse_ids(&output(cmd.arg("-list-avds"), Duration::from_secs(10)).await?))
+}
+
+/// Parse one id a line. Notices and log lines come in between; they have spaces.
+fn parse_ids(out: &str) -> Vec<Avd> {
+    out.lines()
         .map(str::trim)
-        // The emulator may print log lines such as "INFO    | ..." first.
         .filter(|l| !l.is_empty() && !l.contains(['|', ' ']))
         .map(|id| Avd { id: id.into(), name: id.replace('_', " ") })
-        .collect())
+        .collect()
 }
 
 /// Parse rows of `id • name • manufacturer • platform`.
@@ -203,7 +355,57 @@ pub struct Fleet(Arc<Mutex<Vec<Owned>>>);
 struct Owned {
     avd: String,
     keep: bool,
+    /// The emulator, or the tool that starts it and then exits.
     child: Child,
+    provider: Provider,
+}
+
+impl Owned {
+    fn state(&mut self) -> ChildState {
+        let status = match self.child.try_wait() {
+            Ok(Some(status)) => status,
+            _ => return ChildState::Running,
+        };
+        // A tool that is done leaves the emulator running, unless it failed. Its
+        // status does not tell: Flutter's is 0 even for an unknown AVD.
+        if self.provider == Provider::Avd || processes(&self.avd).is_empty() {
+            ChildState::Exited(status)
+        } else {
+            ChildState::Running
+        }
+    }
+
+    /// Without the emulator's cooperation. SIGTERM is a clean exit too.
+    fn terminate(&self) {
+        let mut pids = self.child.id().into_iter().collect::<Vec<_>>();
+        if self.provider != Provider::Avd {
+            pids.extend(processes(&self.avd));
+        }
+        for pid in pids.into_iter().filter_map(|p| rustix::process::Pid::from_raw(p as i32)) {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        }
+    }
+}
+
+/// Emulators for `avd`, including those that have yet to advertise themselves.
+fn processes(avd: &str) -> Vec<u32> {
+    let Ok(entries) = fs::read_dir("/proc") else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|pid| {
+            let cmdline = fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            runs(&cmdline, avd)
+        })
+        .collect()
+}
+
+fn runs(cmdline: &str, avd: &str) -> bool {
+    let args: Vec<_> = cmdline.split('\0').collect();
+    let name = args[0].rsplit('/').next().unwrap_or_default();
+    (name == "emulator" || name.starts_with("qemu-system-"))
+        && (args.windows(2).any(|w| w == ["-avd", avd])
+            || args.iter().any(|a| a.strip_prefix('@') == Some(avd)))
 }
 
 enum ChildState {
@@ -260,28 +462,33 @@ impl Fleet {
     }
 
     fn spawn(&self, avd: &str, opts: &LaunchOptions, log: &Path) -> Result<()> {
-        let mut cmd = Command::new(emulator_binary(opts.sdk.as_deref())?);
-        cmd.args(["-avd", avd, "-no-window", "-grpc-use-token"])
-            .args(["-grpc", &free_port()?.to_string()])
-            .args(["-gpu", opts.gpu.as_deref().unwrap_or("host")]);
-        if opts.cold_boot == Some(true) {
-            cmd.arg("-no-snapshot-load");
-        }
+        let mut args: Vec<String> =
+            ["-no-window", "-grpc-use-token", "-grpc"].map(String::from).into();
+        args.push(free_port()?.to_string());
+        args.extend(["-gpu".into(), opts.gpu.clone().unwrap_or_else(|| "host".into())]);
         if !opts.keep {
-            cmd.args(["-idle-grpc-timeout", &LEASH_SECS.to_string()]);
+            args.extend(["-idle-grpc-timeout".into(), LEASH_SECS.to_string()]);
         }
+        args.extend(opts.args.iter().cloned());
+        let emulator = emulator_binary(opts.sdk.as_deref())?;
+        let cold = opts.cold_boot == Some(true);
+        let mut cmd = opts.provider.launch(&emulator, avd, cold, &args)?;
         let log = File::create(log).with_context(|| format!("creating {}", log.display()))?;
         // Its own process group: a signal aimed at Neovim must not cut short
         // the emulator's snapshot save.
         let child = cmd
-            .args(&opts.args)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log)
             .process_group(0)
             .spawn()
-            .context("starting the emulator")?;
-        self.lock().push(Owned { avd: avd.into(), keep: opts.keep, child });
+            .with_context(|| format!("running `{}`", cmd.as_std().get_program().display()))?;
+        self.lock().push(Owned {
+            avd: avd.into(),
+            keep: opts.keep,
+            child,
+            provider: opts.provider,
+        });
         if !opts.keep {
             tokio::spawn(self.clone().hold_leash(avd.to_string()));
         }
@@ -292,13 +499,11 @@ impl Fleet {
     fn poll(&self, avd: &str) -> ChildState {
         let mut owned = self.lock();
         let Some(pos) = owned.iter().position(|o| o.avd == avd) else { return ChildState::Unknown };
-        match owned[pos].child.try_wait() {
-            Ok(Some(status)) => {
-                owned.remove(pos);
-                ChildState::Exited(status)
-            }
-            _ => ChildState::Running,
+        let state = owned[pos].state();
+        if !matches!(state, ChildState::Running) {
+            owned.remove(pos);
         }
+        state
     }
 
     /// Regular traffic that stops `-idle-grpc-timeout` from firing while this
@@ -328,7 +533,7 @@ impl Fleet {
         };
         let count = doomed.len();
         for mut o in doomed {
-            if matches!(o.child.try_wait(), Ok(Some(_))) {
+            if !matches!(o.state(), ChildState::Running) {
                 continue;
             }
             let graceful = async {
@@ -336,10 +541,8 @@ impl Fleet {
                 shutdown(&instance).await
             };
             if !matches!(timeout(Duration::from_millis(800), graceful).await, Ok(Ok(()))) {
-                // Not reachable yet (still starting): SIGTERM is a clean exit too.
-                if let Some(pid) = o.child.id().and_then(|p| rustix::process::Pid::from_raw(p as i32)) {
-                    let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-                }
+                // Not reachable yet: still starting.
+                o.terminate();
             }
         }
         count
@@ -364,11 +567,14 @@ fn free_port() -> Result<u16> {
 /// tend to be consequences.
 fn failure(log: &Path) -> String {
     let text = fs::read_to_string(log).unwrap_or_default();
-    let find = |level: &str| text.lines().find(|l| l.contains(level));
+    // The Android CLI rewrites its progress in place, and ends with an advert.
+    let lines = || text.split(['\n', '\r']).filter(|l| !l.contains("android update"));
+    let find = |level: &str| lines().find(|l| l.contains(level));
     find("FATAL")
+        .or_else(|| find("No emulator found")) // Flutter goes on to list those there are.
         .or_else(|| find("PANIC"))
         .or_else(|| find("ERROR"))
-        .or_else(|| text.lines().rev().find(|l| !l.trim().is_empty()))
+        .or_else(|| lines().rev().find(|l| !l.trim().is_empty()))
         .map(|l| l.split_once('|').map_or(l, |(_, message)| message).trim().to_string())
         .unwrap_or_else(|| format!("no output; see {}", log.display()))
 }
@@ -388,6 +594,82 @@ mod tests {
             parse_flutter(out),
             [Avd { id: "medium_phone".into(), name: "Medium Phone".into() }]
         );
+    }
+
+    #[test]
+    fn parses_plain_lists() {
+        let out = "INFO    | Storing crashdata\nmedium_phone\n\nA new version is available.\n";
+        assert_eq!(parse_ids(out), [Avd { id: "medium_phone".into(), name: "medium phone".into() }]);
+    }
+
+    /// A scratch directory with an SDK whose emulator prints its arguments.
+    fn fake_sdk(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("droidview-test-{}-{name}", std::process::id()));
+        let sdk = dir.join("real");
+        fs::create_dir_all(sdk.join("emulator/lib64")).unwrap();
+        fs::create_dir_all(sdk.join("platform-tools")).unwrap();
+        let emulator = sdk.join("emulator/emulator");
+        fs::write(&emulator, "#!/bin/sh\nprintf '[%s]' \"$ANDROID_HOME\" \"$@\"\n").unwrap();
+        fs::set_permissions(&emulator, fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, sdk)
+    }
+
+    #[test]
+    fn the_wrapper_adds_arguments_when_an_avd_is_started() {
+        let (dir, sdk) = fake_sdk("wrapper");
+        let wrapped = wrap_sdk(&sdk, &dir).unwrap();
+        let run = |args: &[&str]| {
+            let mut cmd = std::process::Command::new(wrapped.join("emulator/emulator"));
+            cmd.args(args).env("DROIDVIEW_SDK", &sdk).env("DROIDVIEW_ARGS", "-no-window\n-prop\na=b *");
+            let out = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
+            out.replace(sdk.to_str().unwrap(), "SDK")
+        };
+        assert_eq!(run(&["-avd", "p"]), "[SDK][-avd][p][-no-window][-prop][a=b *]");
+        assert_eq!(run(&["@p"]), "[SDK][@p][-no-window][-prop][a=b *]");
+        assert_eq!(run(&["-list-avds"]), "[SDK][-list-avds]");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_wrapped_sdk_follows_the_real_one() {
+        let (dir, sdk) = fake_sdk("links");
+        let wrapped = wrap_sdk(&sdk, &dir).unwrap();
+        fs::remove_dir(sdk.join("platform-tools")).unwrap();
+        fs::create_dir(sdk.join("licenses")).unwrap();
+        assert_eq!(wrap_sdk(&sdk, &dir).unwrap(), wrapped);
+        assert!(fs::read_link(wrapped.join("platform-tools")).is_err());
+        assert_eq!(fs::read_link(wrapped.join("licenses")).unwrap(), sdk.join("licenses"));
+        assert!(wrapped.join("emulator/lib64").is_dir());
+        assert!(fs::symlink_metadata(wrapped.join("emulator/emulator")).unwrap().is_file());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn providers_are_named() {
+        let parse = |name: &str| Provider::try_from(name.to_string());
+        assert_eq!(parse("flutter"), Ok(Provider::Flutter));
+        assert_eq!(parse("android"), Ok(Provider::Android));
+        assert_eq!(parse("avd"), Ok(Provider::Avd));
+        assert!(parse("studio").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_left_no_emulator_has_failed() {
+        for provider in [Provider::Flutter, Provider::Android, Provider::Avd] {
+            let mut child = Command::new("true").spawn().unwrap();
+            child.wait().await.unwrap();
+            let avd = "droidview-no-such-avd".to_string();
+            let state = Owned { avd, keep: false, child, provider }.state();
+            assert!(matches!(state, ChildState::Exited(_)));
+        }
+    }
+
+    #[test]
+    fn recognises_the_emulator_of_an_avd() {
+        assert!(runs("/sdk/emulator\0-avd\0p\0", "p"));
+        assert!(runs("/sdk/qemu/qemu-system-x86_64-headless\0@p\0-no-window\0", "p"));
+        assert!(!runs("/sdk/qemu/qemu-system-x86_64\0-avd\0p2\0", "p"));
+        assert!(!runs("flutter\0emulators\0--launch\0p\0", "p"));
     }
 
     #[test]

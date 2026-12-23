@@ -277,7 +277,7 @@ async fn prepare(
             if running.len() == 1 {
                 return Ok(running.pop());
             }
-            let mut avds = emulator::list_avds(launch.sdk.as_deref()).await?;
+            let mut avds = emulator::list_avds(launch.provider, launch.sdk.as_deref()).await?;
             match avds.len() {
                 0 => bail!("no Android emulators; create one with `flutter emulators --create`"),
                 1 => avds.remove(0).id,
